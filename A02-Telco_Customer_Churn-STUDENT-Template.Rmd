@@ -1,0 +1,262 @@
+---
+title: "Assignment 2: Telco Customer Churn - Binary Outcome Modeling"
+author: 'Student Name(s): [Replace with your full name(s)]'
+date: "`r format(Sys.Date(), '%d %B %Y')`"
+output:
+  pdf_document:
+    toc: false
+    number_sections: false
+  html_document:
+    toc: false
+    number_sections: true
+    theme: flatly
+  word_document:
+    toc: false
+subtitle: "Statistical Inference and Modelling (SIM) - Master in Data Science (FIB-UPC)"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = TRUE,
+  warning = FALSE,
+  message = FALSE,
+  fig.align = "center",
+  fig.width = 7,
+  fig.height = 4.5
+)
+```
+
+# Assignment Overview & Deliverables {.unnumbered}
+
+## Objective {.unnumbered}
+
+This project develops a customer retention classification model for telecommunications services. Through data auditing, logistic regression modeling, and out-of-sample ROC validation, you will identify key contractual and usage risk drivers to support churn forecasting and customer risk management.
+
+- **Instructors:** Pablo Hernández and Lídia Montero
+- **Dataset:**Telco Customer Churn
+- **Deliverables:** reproducible report on data cleaning, feature selection and profiling, and binary target modeling (**maximum 40 pages**, compiled from this `.Rmd` to PDF).
+
+------------------------------------------------------------------------
+
+# Setup & Packages
+
+Load the required R packages and set a global random seed for reproducibility.
+
+```{r libraries}
+# Core modeling, diagnostics, profiling, and validation packages
+library(ggplot2)
+library(car)
+library(effects)
+library(FactoMineR)
+library(DescTools)
+library(ResourceSelection)
+library(pROC)
+library(caret)
+
+# Fix seed for reproducibility
+set.seed(2026)
+```
+
+------------------------------------------------------------------------
+
+# Section 1: Data Auditing & Preparation
+
+## 1.1 Data Import & Structural Audit
+
+Load `telco_customer_churn.csv`, inspect dimensions and variable types, examine the class balance of `Churn`, and remove the non-predictive identifier `customerID`.
+
+```{r load-data}
+# Adjust the file path if the CSV is stored in a subfolder (e.g., "data/...")
+df <- read.csv("telco_customer_churn.csv", stringsAsFactors = FALSE)
+
+# Your code here: inspect structure/dimensions, check Churn class balance, and remove customerID
+```
+
+> **Audit Notes:** *[Summarize dataset dimensions, variable types, and the exact baseline churn rate.]*
+
+## 1.2 Type Anomalies & Missing Data
+
+Investigate whether `TotalCharges` imports as a character string (or contains `NA` values when coerced to numeric). Inspect the rows where `TotalCharges` is missing, verify their `tenure` values, and justify your treatment (imputation vs. listwise deletion).
+
+Convert `SeniorCitizen` (`0` = `"No"`, `1` = `"Yes"`) and all character predictors—including `Churn`—into properly labeled factors. Ensure `Churn` has **`"No"` as the reference level** and **`"Yes"` as the positive class**, and set interpretable reference levels for key categorical predictors.
+
+```{r data-cleaning}
+# Your code here
+```
+
+> **Justification:** *[Explain why the missing `TotalCharges` values occur and justify your chosen handling strategy and factor reference levels.]*
+
+## 1.3 Structural Collinearity Audit
+
+Examine two sources of structural redundancy before fitting any model:
+
+1.  **Nested Service Levels:** `PhoneService == "No"` corresponds to `MultipleLines == "No phone service"`, and `InternetService == "No"` corresponds to `"No internet service"` across all six internet add-on variables (`OnlineSecurity`, `OnlineBackup`, `DeviceProtection`, `TechSupport`, `StreamingTV`, `StreamingMovies`).
+2.  **Numerical Relationship:** `TotalCharges` is approximately equal to `tenure * MonthlyCharges`.
+
+Cross-tabulate the nested service variables, inspect the correlation matrix of the numeric billing/tenure variables, and implement your resolution strategy.
+
+```{r collinearity-audit}
+# Your code here
+```
+
+> **Audit Notes:** *[Explain how structural collinearity affects GLM estimation (e.g., aliased/NA coefficients or inflated VIFs) and state your resolution strategy.]*
+
+## 1.4 Stratified Train / Test Split
+
+Partition the cleaned dataset into a **75% training set (`train_df`)** and a **25% held-out test set (`test_df`)** using stratified sampling on `Churn` (`caret::createDataPartition()` with `set.seed(2026)`). Verify that both splits preserve the exact churn proportion.
+
+```{r train-test-split}
+set.seed(2026)
+
+# Create a stratified 75/25 split using caret::createDataPartition()
+train_idx <- createDataPartition(df$Churn, p = 0.75, list = FALSE)
+train_df  <- df[train_idx, ]
+test_df   <- df[-train_idx, ]
+
+# Your code here
+```
+
+------------------------------------------------------------------------
+
+# Section 2: Exploratory Data Analysis & Baseline Modeling
+
+## 2.1 Target Profiling & Bivariate Exploration
+
+Profile `Churn` on the **training set** using `FactoMineR::catdes()` to identify the strongest numeric and categorical associations, and create clean `ggplot2` visualizations comparing `Churn` across key contractual (`Contract`, `PaymentMethod`, `PaperlessBilling`) and usage (`tenure`, `MonthlyCharges`, `InternetService`) drivers.
+
+```{r eda-profiling}
+# Your code here
+```
+
+> **EDA Insights:** *[Highlight the top contractual and usage patterns associated with higher and lower churn rates.]*
+
+## 2.2 Null Model Benchmark
+
+Fit the intercept-only logistic regression (`Churn ~ 1`, `family = "binomial"`) on `train_df`. Verify mathematically that the estimated intercept equals the baseline log-odds of churning ($\ln\left(\frac{p}{1 - p}\right)$), confirm that `plogis(coef(m_null))` matches the training churn rate, and record the **Null Deviance** and **Null AIC** as benchmarks for all subsequent models.
+
+```{r null-model}
+# Your code here
+```
+
+> **Benchmark Summary:** *[Report the baseline probability, baseline odds, log-odds intercept, Null Deviance, and Null AIC.]*
+
+------------------------------------------------------------------------
+
+# Section 3: Model Building, Selection & Interactions
+
+## 3.1 Main-Effects Specification & Multicollinearity Check
+
+Fit an initial main-effects logistic regression (`glm(..., family = "binomial")`) on `train_df`. Inspect `car::vif()` (GVIF) and resolve any severe multicollinearity (e.g., `TotalCharges` alongside `tenure` and `MonthlyCharges`, or aliased service levels), then refit a clean main-effects model.
+
+```{r main-effects}
+# Your code here
+```
+
+> **VIF Assessment:** *[Discuss any aliased coefficients or elevated GVIF values and justify the predictors retained.]*
+
+## 3.2 Non-Linearity Testing
+
+Test whether continuous predictors (`tenure`, `MonthlyCharges`, and `TotalCharges` if retained) have non-linear effects on the log-odds of churning by comparing linear specifications against quadratic polynomials (`poly(..., 2)`) using a **Likelihood Ratio Test** (`anova(..., test = "Chisq")`).
+
+```{r nonlinearity-tests}
+# Your code here
+```
+
+> **Non-Linearity Verdict:** *[State the LRT deviance reduction, degrees of freedom, and p-values, and explain whether quadratic effects are warranted.]*
+
+## 3.3 Stepwise Selection: AIC vs. BIC
+
+Apply backward stepwise selection (`step()`) from your full main-effects specification using both **AIC** ($k = 2$) and **BIC** ($k = \ln(n_{\text{train}})$). Compare the resulting models using Type II Likelihood Ratio Tests (`car::Anova(..., test = "LR")`) and a nested deviance test (`anova(..., test = "Chisq")`).
+
+```{r stepwise-selection}
+# Your code here
+```
+
+> **Selection Comparison:** *[Explain which terms differ between the AIC and BIC models and justify your preferred additive baseline.]*
+
+## 3.4 Business-Motivated Interactions
+
+Formulate and test at least **two** business-motivated interaction terms (for example, `Contract * MonthlyCharges`, `Contract * tenure`, or `tenure * InternetService`). Evaluate each interaction using a Likelihood Ratio Test (`anova(..., test = "Chisq")` and `car::Anova(..., test = "LR")`). Retain only interactions that are statistically justified and substantively meaningful, and store your finalized model as `m_final`.
+
+```{r interactions}
+# Your code here
+```
+
+> **Final Model Specification:** *[State the exact formula of `m_final` and justify why each interaction was kept or dropped.]*
+
+------------------------------------------------------------------------
+
+# Section 4: Diagnostics & Goodness-of-Fit (Training Set)
+
+## 4.1 Residual & Curvature Diagnostics
+
+Evaluate structural adequacy on `train_df` using `car::residualPlots()` (Pearson residuals and curvature tests) and `car::mmps()` (Marginal Model Plots).
+
+```{r residual-diagnostics}
+# Your code here
+```
+
+> **Diagnostic Interpretation:** *[Evaluate whether the LOESS smoothers stay flat along zero and whether the red model curve tracks the blue data curve across predictors and the linear predictor.]*
+
+## 4.2 Influential Observations
+
+Identify potential outliers and high-leverage observations ("dictator points") using `car::influenceIndexPlot()` for `Cook`, `Student`, and `hat`. Inspect the top 5 flagged customers in `train_df` and assess whether they represent data errors or valid extreme customer profiles.
+
+> **Package Tip:** In current versions of `car`, pass `id = list(n = 5, labels = row.names(train_df))` rather than the deprecated `id.n` and `label` arguments to avoid graphical-parameter warnings.
+
+```{r influence-diagnostics}
+# Your code here
+```
+
+> **Influence Assessment:** *[Describe the profiles of the most influential customers and state whether refitting without them materially changes your conclusions.]*
+
+## 4.3 Pseudo $R^2$ & Hosmer-Lemeshow Calibration
+
+Compute **McFadden's** and **Nagelkerke's Pseudo** $R^2$ (`DescTools::PseudoR2()`) and run the **Hosmer-Lemeshow Goodness-of-Fit test** (`ResourceSelection::hoslem.test()` with $g = 10$ deciles) on `train_df`.
+
+```{r calibration-gof}
+# Your code here
+```
+
+> **Calibration Verdict:** \*[Interpret the deviance reduction (McFadden\* $R^2$) and the Hosmer-Lemeshow p-value. Is `m_final` well-calibrated?]
+
+------------------------------------------------------------------------
+
+# Section 5: Out-of-Sample Validation & Risk Management (Test Set)
+
+## 5.1 ROC Curve & AUC
+
+Generate predicted churn probabilities on `test_df` (`predict(..., type = "response")`), plot the out-of-sample ROC curve (`pROC::roc()`), and report the **AUC** with its 95% confidence interval (`pROC::ci.auc()`).
+
+```{r roc-validation}
+# Your code here
+```
+
+> **Discrimination Verdict:** *[Interpret the out-of-sample AUC and assess whether there is any evidence of overfitting relative to training performance.]*
+
+## 5.2 Threshold Optimization & Confusion Matrix
+
+1.  Evaluate test-set classification performance at the default probability threshold of **`0.50`** using `caret::confusionMatrix(..., positive = "Yes")`.
+2.  Select and justify an **alternative business threshold** (e.g., Youden's $J$ via `pROC::coords(..., best.method = "youden")` or a cost-weighted cutoff reflecting the asymmetric cost of False Negatives vs. False Positives).
+    - **Leakage Prevention:** Derive the optimal cutoff on `train_df` predicted probabilities first, and then apply that fixed cutoff to `test_df` for unbiased out-of-sample evaluation.
+3.  Compare **Accuracy**, **Sensitivity (Recall)**, **Specificity**, and **Precision** across both cutoffs on `test_df`.
+
+```{r threshold-optimization}
+# Your code here
+```
+
+> **Threshold Recommendation:** *[Compare both thresholds quantitatively and justify which cutoff the retention team should deploy.]*
+
+## 5.3 Substantive Interpretation & Retention Recommendations
+
+Translate the final model into actionable business insights:
+
+- Present a clean summary table of **Odds Ratios** (`exp(coef(m_final))`) and their 95% confidence intervals (`exp(confint.default(m_final))`).
+- Plot the predicted churn probabilities across key predictors using `effects::allEffects()` on the response (probability) scale.
+- Conclude with **3 to 5 prioritized contractual and usage risk drivers** and concrete customer retention actions.
+
+```{r business-interpretation}
+# Your code here
+```
+
+> **Executive Summary & Retention Strategy:** *[Summarize the top 3–5 churn risk drivers (quantified via Odds Ratios and predicted probabilities) and propose concrete, targeted retention interventions.]*
