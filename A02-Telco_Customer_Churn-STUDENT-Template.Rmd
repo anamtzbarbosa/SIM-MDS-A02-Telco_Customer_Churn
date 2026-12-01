@@ -206,10 +206,13 @@ levels(df$OnlineSecurity)
 # Correlation matrix numeric variables
 num_vars <- df[, c("tenure", "MonthlyCharges", "TotalCharges")]
 round(cor(num_vars), 3)
-
+length(names(df))
 # Delete TotalCharges 
 df$TotalCharges <- NULL
 
+```
+```{r}
+length(names(df)) # TotalCharges was removed correclty
 ```
 
 > **Audit Notes:** *[Explain how structural collinearity affects GLM estimation (e.g., aliased/NA coefficients or inflated VIFs) and state your resolution strategy.]*
@@ -247,18 +250,117 @@ If we split the data completely at random, we could get unlucky and end up with 
 Profile `Churn` on the **training set** using `FactoMineR::catdes()` to identify the strongest numeric and categorical associations, and create clean `ggplot2` visualizations comparing `Churn` across key contractual (`Contract`, `PaymentMethod`, `PaperlessBilling`) and usage (`tenure`, `MonthlyCharges`, `InternetService`) drivers.
 
 ```{r eda-profiling}
-# Your code here
+# which customer traits and habits look different between people who leave (churn Yes) and people who stay (churn No) only on train so dont cheat on test.
+
+churn_col <- which(names(train_df) == "Churn")
+res_catdes <- catdes(train_df, num.var = churn_col, proba = 0.05)
+
+res_catdes$quanti   # Numeric variables (tenure, MonthlyCharges)
+```
+For clients that don't churn: 
+* in avg they have been 37.3 months in vs the overall mean in population of 32.1 months, therefore they are clients that have been here for a while.
+* The pay around 61.02 which is less than the $64.50 form the total. So they pay cheaper tariffs.
+
+For clients thta do churn:
+* they pay around $74.13 which is way more than the avg of $64.5.
+* And they have been only for 17.6 months, they are newer clients vs the 31.2 months avg.
+
+conclusion: Customers who churn (Yes) are relatively new customers paying expensive monthly bills, whereas those who stay (No) are long-term customers with lower monthly fees.
+```{r}
+res_catdes$category # cat variables and categories
+
+
+```
+- Cla/Mod (risk or probability): Out of everyone who has this feature, what percentage ends up in this group? 
+- Mod/Cla (group profile): Inside this specific group, what percentage has this feature? 
+- Global (baseline reference): What percentage of all company customers have this feature? 
+
+
+1. Churn = Yes
+- Month-to-month contract: Top driver. 88.8% (Mod/Cla) of churners are on a monthly contract vs to 55.3% of all customers.
+- Fiber optic internet: 68.8% of churners have fiber optic, and 41.7% of all fiber optic users end up leaving.
+- Electronic check payment: 57.2% of churners pay this way, and 45.3% of people using this method leave.
+- Others: lack online security (84.1%), tech support (83.9%), and dependents (82.7%). Most use paperless billing (74.7%).
+
+2. Churn = NO
+- Long-term contracts: The strongest retention. 97.2% (Cla/Mod) of 2-year contract holders and 88.8% of 1-year contract holders stay.
+- No internet service: 91.9% of phone only customers stay.
+- Paper billing: 83.5% of customers with traditional paper bills remain.
+- Extra: Retention is much higher with online security (85.1%), tech support (85.0%), dependents (84.7%), and automatic credit card or bank transfer payments (85.9% and 82.9%).
+
+```{r}
+ggplot(train_df, aes(x = Contract, fill = Churn)) +
+  geom_bar(position = "fill") +
+  labs(title = "Churn Proportion by Contract", y = "Proportion") +
+  theme_minimal()
+
+ggplot(train_df, aes(x = PaymentMethod, fill = Churn)) +
+  geom_bar(position = "fill") +
+  labs(title = "Churn Proportion by Payment Method", y = "Proportion") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 20, hjust = 1))
+
+ggplot(train_df, aes(x = PaperlessBilling, fill = Churn)) +
+  geom_bar(position = "fill") +
+  labs(title = "Churn Proportion by Paperless Billing", y = "Proportion") +
+  theme_minimal()
+
+# 3. Usage / tenure charts vs. Churn
+ggplot(train_df, aes(x = Churn, y = tenure, fill = Churn)) +
+  geom_boxplot() +
+  labs(title = "Tenure Distribution by Churn") +
+  theme_minimal()
+
+ggplot(train_df, aes(x = Churn, y = MonthlyCharges, fill = Churn)) +
+  geom_boxplot() +
+  labs(title = "Monthly Charges Distribution by Churn") +
+  theme_minimal()
+
+ggplot(train_df, aes(x = InternetService, fill = Churn)) +
+  geom_bar(position = "fill") +
+  labs(title = "Churn Proportion by Internet Service", y = "Proportion") +
+  theme_minimal()
 ```
 
+
 > **EDA Insights:** *[Highlight the top contractual and usage patterns associated with higher and lower churn rates.]*
+Customers who churn are characterized by month-to-month contracts, fiber optic internet, electronic check payments, and a lack of services (like online security or tech support), while retained customers mostly hold long-term contracts (one or two years), use automatic payments, and subscribe to security and support add-ons.
+
 
 ## 2.2 Null Model Benchmark
 
 Fit the intercept-only logistic regression (`Churn ~ 1`, `family = "binomial"`) on `train_df`. Verify mathematically that the estimated intercept equals the baseline log-odds of churning ($\ln\left(\frac{p}{1 - p}\right)$), confirm that `plogis(coef(m_null))` matches the training churn rate, and record the **Null Deviance** and **Null AIC** as benchmarks for all subsequent models.
 
 ```{r null-model}
-# Your code here
+# fit the nulllogistic regression model on train_df
+m_null <- glm(Churn ~ 1, data = train_df, family = "binomial")
+
+# Intercept, Null Deviance, AIC
+summary(m_null)
+
 ```
+Any model build from now on needs an AIC below 6115.6 and a Deviance below 6113.6 to prove it adds value.
+
+```{r}
+# baseline churn rate in train_df
+p_train <- mean(train_df$Churn == "Yes")
+p_train
+
+# Verify intercept equals log(p / (1 - p))
+log_odds_manual <- log(p_train / (1 - p_train))
+log_odds_manual
+coef(m_null)  # must match log_odds_manual
+
+# plogis(coef(m_null)) must match the training churn rate
+plogis(coef(m_null))  # must match p_train
+
+null_deviance <- m_null$null.deviance
+null_aic <- AIC(m_null)
+
+null_deviance
+null_aic
+```
+The intercept-only null model estimates an intercept of -1.01819, which matches the baseline log-odds of churning in the training set. Applying the logistic function via plogis(-1.01819) gives 0.2654, confirming that the model recovers the 26.54% training churn rate as expected.
 
 > **Benchmark Summary:** *[Report the baseline probability, baseline odds, log-odds intercept, Null Deviance, and Null AIC.]*
 
@@ -282,7 +384,10 @@ Test whether continuous predictors (`tenure`, `MonthlyCharges`, and `TotalCharge
 
 ```{r nonlinearity-tests}
 # Your code here
+
+
 ```
+
 
 > **Non-Linearity Verdict:** *[State the LRT deviance reduction, degrees of freedom, and p-values, and explain whether quadratic effects are warranted.]*
 
@@ -382,3 +487,4 @@ Translate the final model into actionable business insights:
 ```
 
 > **Executive Summary & Retention Strategy:** *[Summarize the top 3–5 churn risk drivers (quantified via Odds Ratios and predicted probabilities) and propose concrete, targeted retention interventions.]*
+Customers who churn ($Yes) are relatively new customers paying expensive monthly bills, whereas those who stay ($No) are long-term customers with lower monthly fees.???
