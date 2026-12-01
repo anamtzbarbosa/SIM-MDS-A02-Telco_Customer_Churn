@@ -332,7 +332,8 @@ Customers who churn are characterized by month-to-month contracts, fiber optic i
 Fit the intercept-only logistic regression (`Churn ~ 1`, `family = "binomial"`) on `train_df`. Verify mathematically that the estimated intercept equals the baseline log-odds of churning ($\ln\left(\frac{p}{1 - p}\right)$), confirm that `plogis(coef(m_null))` matches the training churn rate, and record the **Null Deviance** and **Null AIC** as benchmarks for all subsequent models.
 
 ```{r null-model}
-# fit the nulllogistic regression model on train_df
+# fit the null logistic regression model on train_df
+# zero variables
 m_null <- glm(Churn ~ 1, data = train_df, family = "binomial")
 
 # Intercept, Null Deviance, AIC
@@ -360,9 +361,15 @@ null_aic <- AIC(m_null)
 null_deviance
 null_aic
 ```
-The intercept-only null model estimates an intercept of -1.01819, which matches the baseline log-odds of churning in the training set. Applying the logistic function via plogis(-1.01819) gives 0.2654, confirming that the model recovers the 26.54% training churn rate as expected.
 
 > **Benchmark Summary:** *[Report the baseline probability, baseline odds, log-odds intercept, Null Deviance, and Null AIC.]*
+The intercept-only null model estimates an intercept of -1.01819, which matches the baseline log-odds of churning in the training set. Applying the logistic function via plogis(-1.01819) gives 0.2654, confirming that the model recovers the 26.54% training churn rate as expected.
+
+Baseline probability: 0.2654 (26.54%).
+Baseline odds: 0.3612 -> (0.2654 / (1 - 0.2654)).
+Log-odds intercept: -1.01819.
+Null Deviance: 6113.6.
+Null AIC: 6115.6.
 
 ------------------------------------------------------------------------
 
@@ -373,33 +380,115 @@ The intercept-only null model estimates an intercept of -1.01819, which matches 
 Fit an initial main-effects logistic regression (`glm(..., family = "binomial")`) on `train_df`. Inspect `car::vif()` (GVIF) and resolve any severe multicollinearity (e.g., `TotalCharges` alongside `tenure` and `MonthlyCharges`, or aliased service levels), then refit a clean main-effects model.
 
 ```{r main-effects}
-# Your code here
+# fit initial log regression model using all variables
+m_main <- glm(Churn ~ ., data = train_df, family = "binomial")
+summary(m_main)
+
 ```
 
+The model improved  compared to the baseline, as the error dropped from 6113.6 to 4409.1 and the AIC fell from 6115.6 to 4455.1
+
+Right now, the strongest findings show that staying longer with the company (tenure = -0.03415) and having a 1 year (-0.6579) or 2 year (-1.393) contract reduce the chance of leaving compared to month-to-month plans, while using paperless billing (0.3374) and paying by electronic check (0.2722) significantly increase the risk of customers leaving compared to automatic bank transfers.
+
+```{r}
+# Multicolinearity using GVIF
+# Look if any variable >=2~3
+vif(m_main)
+```
+```{r}
+# Refit without MonthlyCharges bc collinearity
+m_main_clean <- glm(Churn ~ . - MonthlyCharges, data = train_df, family = "binomial")
+
+# new GVIF 
+vif(m_main_clean)
+summary(m_main_clean)
+```
+```{r}
+# variables here
+formula(m_main_clean)
+```
+
+
 > **VIF Assessment:** *[Discuss any aliased coefficients or elevated GVIF values and justify the predictors retained.]*
+In the initial full model severe multicollinearity appeared in the GVIF check. MonthlyCharges (26.80), PhneService (6.15), StreamingMovies (5.02), StreamingTV (4.99), and InternetService (4.50) were afected.
+Because the monthly bill (MonthlyCharges) is already the combined price of phone, internet, and streaming add ons, putting them all in the model together confuses and the model cannot tell whether customers leave because of the high bill or because of the specific services.
+
+Removing MonthlyCharges resolved the severe multicollinearity. All adjusted GVIF values are below 1.5 so predictors are no longer inflated. 
+The model AIC improved from 4455.1 to 4453.5 while the residual deviance (4409.5) was maintained.
+
 
 ## 3.2 Non-Linearity Testing
 
 Test whether continuous predictors (`tenure`, `MonthlyCharges`, and `TotalCharges` if retained) have non-linear effects on the log-odds of churning by comparing linear specifications against quadratic polynomials (`poly(..., 2)`) using a **Likelihood Ratio Test** (`anova(..., test = "Chisq")`).
 
-```{r nonlinearity-tests}
-# Your code here
 
+```{r nonlinearity-tests}
+# We were assuming numeric vars affected target in a linear way, we need to make sure if a linear model is enough or if there's a curve.
+# NOTE: we already eliminated TotalCharges and MonthlyCharges in previous steps .
+
+# verify numeric variables in model
+names(train_df)[sapply(train_df, is.numeric)]
+
+# curve for tenure
+m_poly_tenure <- update(m_main_clean, . ~ . - tenure + poly(tenure, 2))
+anova(m_main_clean, m_poly_tenure, test = "Chisq")
 
 ```
 
 
 > **Non-Linearity Verdict:** *[State the LRT deviance reduction, degrees of freedom, and p-values, and explain whether quadratic effects are warranted.]*
+For tenure, the Likelihood Ratio Test shows a deviance reduction of 47.203 with 1 degree of freedom and a p-value of 6.4e-12. Since this p-value is much smaller than 0.05, the curved quadratic effect is needed and we keep poly(tenure, 2) in the model. 
+This means customer churn drops very fast during the first few months and then levels off for longer term customers, rather than dropping at a constant straight line.
 
 ## 3.3 Stepwise Selection: AIC vs. BIC
 
 Apply backward stepwise selection (`step()`) from your full main-effects specification using both **AIC** ($k = 2$) and **BIC** ($k = \ln(n_{\text{train}})$). Compare the resulting models using Type II Likelihood Ratio Tests (`car::Anova(..., test = "LR")`) and a nested deviance test (`anova(..., test = "Chisq")`).
 
 ```{r stepwise-selection}
-# Your code here
+# Automated clean to keep only vars that are impo
+
+m_aic <- step(m_main_clean, direction = "backward", k = 2, trace = 0) # not that strict, erases trash but keeps some vars not so impo
+m_bic <- step(m_main_clean, direction = "backward", k = log(nrow(train_df)), trace = 0) #super strict
+
+
+```
+
+variables:
+```{r}
+formula(m_aic)
+formula(m_bic)
+```
+
+
+```{r}
+AIC(m_aic, m_bic)
+BIC(m_aic, m_bic)
+
+```
+```{r}
+
+# Type II Likelihood Ratio Tests for each selected model
+# importance in each variable that survived in each model
+Anova(m_aic, test = "LR")
+Anova(m_bic, test = "LR")
+
+```
+
+```{r}
+
+# Nested deviance test comparing BIC model vs. AIC model
+# erasing extra vars in BIC makes model worse?
+anova(m_bic, m_aic, test = "Chisq")
 ```
 
 > **Selection Comparison:** *[Explain which terms differ between the AIC and BIC models and justify your preferred additive baseline.]*
+- Both models dropped gender, Partner, and DeviceProtection.
+- The AIC model kept 14 variables
+- BIC model removed 5 additional variables: SeniorCitizen, Dependents, OnlineBackup, StreamingTV, and PaymentMethod
+- The 9 core predictors : tenure, PhoneService, MultipleLines, InternetService, OnlineSecurity, TechSupport, StreamingMovies, Contract, and PaperlessBilling.
+The Type II Anova table for the AIC model shows that PaymentMethod (p = 0.00013), StreamingTV (p = 0.0080), and Dependents (p = 0.0393), are statistically significant and genuinely help explain why customers leave.
+Additionally, the nested deviance test shows that keeping those 5 variables in the AIC model lowers deviance by 40.621 points and gives a better AIC score (4448.34 vs. 4474.96). 
+Therefore, we choose the AIC model because those extra variables add real predictive value.
 
 ## 3.4 Business-Motivated Interactions
 
