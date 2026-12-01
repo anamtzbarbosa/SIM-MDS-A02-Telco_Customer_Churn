@@ -52,6 +52,7 @@ library(DescTools)
 library(ResourceSelection)
 library(pROC)
 library(caret)
+library(dplyr)
 
 # Fix seed for reproducibility
 set.seed(2026)
@@ -70,21 +71,100 @@ Load `telco_customer_churn.csv`, inspect dimensions and variable types, examine 
 df <- read.csv("telco_customer_churn.csv", stringsAsFactors = FALSE)
 
 # Your code here: inspect structure/dimensions, check Churn class balance, and remove customerID
+dim(df) 
+str(df)
+summary(df)
+
 ```
 
-> **Audit Notes:** *[Summarize dataset dimensions, variable types, and the exact baseline churn rate.]*
+```{r}
+# Class balance Churn
+table(df$Churn, useNA = "ifany")           
+round(prop.table(table(df$Churn, useNA = "ifany")) * 100, 2)  # pct
+
+```
+
+```{r}
+
+df$customerID <- NULL
+
+dim(df)
+```
+
+> **Audit Notes:** The dataset has 7,043 customers and 21 variables, including both text categories (chr) and numbers (int/num). The target variable Churn is imbalanced: 73.46% stayed (No), while only 26.54% left (Yes).TotalCharges has 11 missing values (NA's).The baseline churn rate is 26.54%. If a simple model just predicts that no one will leave, it would already be right 73.46% of the time, so any predictive model needs to beat that baseline to be useful.
 
 ## 1.2 Type Anomalies & Missing Data
 
 Investigate whether `TotalCharges` imports as a character string (or contains `NA` values when coerced to numeric). Inspect the rows where `TotalCharges` is missing, verify their `tenure` values, and justify your treatment (imputation vs. listwise deletion).
 
+```{r}
+# Check the class and missing count
+class(df$TotalCharges)
+sum(is.na(df$TotalCharges))
+
+# Inspect the 11 rows TotalCharges has NA
+na_rows <- df[is.na(df$TotalCharges), c("tenure", "MonthlyCharges", "TotalCharges", "Churn")]
+print(na_rows)
+
+# Verify if any other rows have tenure == 0
+print("Other rows with tenure = 0")
+sum(df$tenure == 0)
+```
+
+```{r}
+df$TotalCharges[is.na(df$TotalCharges)] <- 0
+sum(is.na(df$TotalCharges))
+```
+
 Convert `SeniorCitizen` (`0` = `"No"`, `1` = `"Yes"`) and all character predictors—including `Churn`—into properly labeled factors. Ensure `Churn` has **`"No"` as the reference level** and **`"Yes"` as the positive class**, and set interpretable reference levels for key categorical predictors.
 
 ```{r data-cleaning}
-# Your code here
+df$SeniorCitizen <- factor(df$SeniorCitizen, levels = c(0, 1), labels = c("No", "Yes"))
+
+# vars char to factor
+char_cols <- sapply(df, is.character)
+df[char_cols] <- lapply(df[char_cols], as.factor)
+
+# CHURN -> NO as reference level so we can predict YES
+df$Churn <- relevel(df$Churn, ref = "No")
+# character variables
+names(df)[sapply(df, is.character)]
+
+# variables that are factors
+names(df)[sapply(df, is.factor)]
+```
+
+```{r}
+# ALL characters to factors
+char_cols <- sapply(df, is.character)
+df[char_cols] <- lapply(df[char_cols], as.factor)
+```
+
+```{r}
+#lapply(df[sapply(df, is.factor)], levels)
+
+factors <- names(df)[sapply(df, is.factor)]
+factors <- setdiff(factors, "Churn") 
+
+for (col in factors) {
+  cat("\n--- Variable:", col, "---\n")
+  tabla <- prop.table(table(df[[col]], df$Churn), margin = 1) * 100
+  print(round(tabla, 1))
+}
+```
+
+```{r}
+# Set interpretable reference levels for key categorical predictors
+df$Contract <- relevel(df$Contract, ref = "Month-to-month")
+df$InternetService <- relevel(df$InternetService, ref = "No")
+df$PaymentMethod <- relevel(df$PaymentMethod, ref = "Bank transfer (automatic)")
 ```
 
 > **Justification:** *[Explain why the missing `TotalCharges` values occur and justify your chosen handling strategy and factor reference levels.]*
+>
+> TotalCharges is a numeric variable, and it has 11 missing values. All of them have a tenure of 0 months and none of them have churned (Churn is No). This means they are new customers who just signed up and have not received their first bill. Since they're new their true cumulative spending is actually zero dollars. Therefore, imputing those 11 missing values with 0 is the best choice because it matches the business logic without losing any data.
+>
+> We chose Contract, InternetService, and PaymentMethod as our key categorical predictors because they have multiple categories and show big differences in customer churn rates. Setting "Month-to-month" as the reference level for Contract lets us measure how much longer contracts reduce churn compared to monthly plans. For InternetService, setting "No" as the baseline shows how adding DSL or Fiber optic internet changes the risk of leaving. For PaymentMethod, using "Bank transfer" as the reference to choose a traditional payment method. All other Yes/No variables automatically keep "No" as their default starting point so we can clearly see the effect of adding each service.
 
 ## 1.3 Structural Collinearity Audit
 
@@ -95,11 +175,50 @@ Examine two sources of structural redundancy before fitting any model:
 
 Cross-tabulate the nested service variables, inspect the correlation matrix of the numeric billing/tenure variables, and implement your resolution strategy.
 
-```{r collinearity-audit}
-# Your code here
+```{r}
+# Cross-tabulate
+
+table(df$PhoneService, df$MultipleLines)
+table(df$InternetService, df$OnlineSecurity)
+table(df$InternetService, df$TechSupport)
+
+```
+
+```{r}
+# Transform "No phone service" to "No" for MultipleLines
+levels(df$MultipleLines)[levels(df$MultipleLines) == "No phone service"] <- "No"
+
+
+# Transform "No internet service" -> "No" in the 6 internet services
+
+internet_addons <- c("OnlineSecurity", "OnlineBackup", "DeviceProtection",
+                     "TechSupport", "StreamingTV", "StreamingMovies")
+
+for (col in internet_addons) {
+  levels(df[[col]])[levels(df[[col]]) == "No internet service"] <- "No"
+}
+
+levels(df$MultipleLines)
+levels(df$OnlineSecurity)
+```
+
+```{r}
+# Correlation matrix numeric variables
+num_vars <- df[, c("tenure", "MonthlyCharges", "TotalCharges")]
+round(cor(num_vars), 3)
+
+# Delete TotalCharges 
+df$TotalCharges <- NULL
+
 ```
 
 > **Audit Notes:** *[Explain how structural collinearity affects GLM estimation (e.g., aliased/NA coefficients or inflated VIFs) and state your resolution strategy.]*
+>
+> TotalCharges is strongly correlated with both tenure (0.826) and MonthlyCharges (0.651), confirming that it is a redundant combination of the two and should be removed to avoid multicollinearity.
+>
+> Structural collinearity happens when predictors repeat the same information. This makes a GLM struggle to separate their individual effects. Exact repetition can cause rank deficiency and leave NA coefficients in the modelor drop terms. When a variable is strongly predicted by others, like TotalCharges vs tenure and MonthlyCharges, VIFs is risen, standard errors grow drastically, p-values are unreliable, and makes results unstable.
+>
+> To fix this before modeling, we merge "No phone service" and "No internet service" into "No" so each service only shows Yes or No. We also drop TotalCharges because tenure and MonthlyCharges already cover that information without repeating it.
 
 ## 1.4 Stratified Train / Test Split
 
@@ -114,9 +233,12 @@ train_df  <- df[train_idx, ]
 test_df   <- df[-train_idx, ]
 
 # Your code here
+round(prop.table(table(df$Churn)) * 100, 2) # Original
+round(prop.table(table(train_df$Churn)) * 100, 2)#Train (75%)
+round(prop.table(table(test_df$Churn)) * 100, 2)#Test (25%)
 ```
 
-------------------------------------------------------------------------
+If we split the data completely at random, we could get unlucky and end up with almost all the churned customers (Yes) in the test set (test_df) and very few in the training set (train_df). Stratifying on Churn forces both groups to keep the exact same churn percentage ( around 26.5%) as the original dataset.
 
 # Section 2: Exploratory Data Analysis & Baseline Modeling
 
