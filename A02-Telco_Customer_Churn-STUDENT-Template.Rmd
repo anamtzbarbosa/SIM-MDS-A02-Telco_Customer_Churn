@@ -444,11 +444,12 @@ This means customer churn drops very fast during the first few months and then l
 
 Apply backward stepwise selection (`step()`) from your full main-effects specification using both **AIC** ($k = 2$) and **BIC** ($k = \ln(n_{\text{train}})$). Compare the resulting models using Type II Likelihood Ratio Tests (`car::Anova(..., test = "LR")`) and a nested deviance test (`anova(..., test = "Chisq")`).
 
-```{r stepwise-selection}
-# Automated clean to keep only vars that are impo
 
-m_aic <- step(m_main_clean, direction = "backward", k = 2, trace = 0) # not that strict, erases trash but keeps some vars not so impo
-m_bic <- step(m_main_clean, direction = "backward", k = log(nrow(train_df)), trace = 0) #super strict
+```{r stepwise-selection}
+# Automated clean to keep only vars that are important
+
+m_aic <- step(m_poly_tenure, direction = "backward", k = 2, trace = 0) # not that strict, erases trash but keeps some vars not so impo
+m_bic <- step(m_poly_tenure, direction = "backward", k = log(nrow(train_df)), trace = 0) #super strict
 
 
 ```
@@ -484,10 +485,10 @@ anova(m_bic, m_aic, test = "Chisq")
 > **Selection Comparison:** *[Explain which terms differ between the AIC and BIC models and justify your preferred additive baseline.]*
 - Both models dropped gender, Partner, and DeviceProtection.
 - The AIC model kept 14 variables
-- BIC model removed 5 additional variables: SeniorCitizen, Dependents, OnlineBackup, StreamingTV, and PaymentMethod
-- The 9 core predictors : tenure, PhoneService, MultipleLines, InternetService, OnlineSecurity, TechSupport, StreamingMovies, Contract, and PaperlessBilling.
-The Type II Anova table for the AIC model shows that PaymentMethod (p = 0.00013), StreamingTV (p = 0.0080), and Dependents (p = 0.0393), are statistically significant and genuinely help explain why customers leave.
-Additionally, the nested deviance test shows that keeping those 5 variables in the AIC model lowers deviance by 40.621 points and gives a better AIC score (4448.34 vs. 4474.96). 
+- BIC model removed 4 additional variables: SeniorCitizen, Dependents, OnlineBackup, and PaymentMethod
+- The 10 core predictors : tenure (poly too), PhoneService, MultipleLines, InternetService, OnlineSecurity, TechSupport, StreamingTV, StreamingMovies, Contract, and PaperlessBilling.
+The Type II Anova table for the AIC model shows that PaymentMethod (p = 0.0002045)is statistically significant and genuinely helps explain why customers leave.
+Additionally, the nested deviance test shows that keeping those 4 variables in the AIC model lowers deviance by 30.918 points and gives a better AIC score (4393.8 vs. 4362.9). 
 Therefore, we choose the AIC model because those extra variables add real predictive value.
 
 ## 3.4 Business-Motivated Interactions
@@ -496,9 +497,39 @@ Formulate and test at least **two** business-motivated interaction terms (for ex
 
 ```{r interactions}
 # Your code here
+# interaction 1: Contract * tenure
+m_int1 <- update(m_aic, . ~ . + Contract:tenure)
+anova(m_aic, m_int1, test = "Chisq")
+
 ```
 
+```{r}
+
+# interaction 2: tenure * InternetService
+m_int2 <- update(m_aic, . ~ . + tenure:InternetService)
+anova(m_aic, m_int2, test = "Chisq")
+
+
+```
+
+```{r}
+# Compare AIC 
+
+AIC(m_aic, m_int1, m_int2)
+```
+
+```{r}
+#Contract:tenure interaction
+m_final <- m_int1
+
+Anova(m_final, test = "LR")
+```
+
+
 > **Final Model Specification:** *[State the exact formula of `m_final` and justify why each interaction was kept or dropped.]*
+The finalized model formula is Churn ~ SeniorCitizen + Dependents + tenure + PhoneService + MultipleLines + InternetService + OnlineSecurity + OnlineBackup + TechSupport + StreamingTV + StreamingMovies + Contract + PaperlessBilling + PaymentMethod +poly(tenure, 2) + tenure:Contract
+We kept the tenure:Contract interaction because it dropped deviance and improved AIC(it decreased), proving that customer loyalty depends on the contract type. 
+We dropped the tenure:InternetService interaction because its p-value was above the 0.05 threshold and it worsen the AIC, it added unnecessary complexity without improving predictions.
 
 ------------------------------------------------------------------------
 
@@ -522,6 +553,8 @@ Identify potential outliers and high-leverage observations ("dictator points") u
 
 ```{r influence-diagnostics}
 # Your code here
+
+# 
 ```
 
 > **Influence Assessment:** *[Describe the profiles of the most influential customers and state whether refitting without them materially changes your conclusions.]*
