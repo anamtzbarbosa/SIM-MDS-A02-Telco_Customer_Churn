@@ -1,6 +1,6 @@
 ---
 title: "Assignment 2: Telco Customer Churn - Binary Outcome Modeling"
-author: 'Student Name(s): [Replace with your full name(s)]'
+author: 'Ana Martinez and Davide Riparbelli'
 date: "`r format(Sys.Date(), '%d %B %Y')`"
 output:
   pdf_document:
@@ -160,7 +160,7 @@ df$InternetService <- relevel(df$InternetService, ref = "No")
 df$PaymentMethod <- relevel(df$PaymentMethod, ref = "Bank transfer (automatic)")
 ```
 
-> **Justification:** *[Explain why the missing `TotalCharges` values occur and justify your chosen handling strategy and factor reference levels.]*
+> **Justification:**
 >
 > TotalCharges is a numeric variable, and it has 11 missing values. All of them have a tenure of 0 months and none of them have churned (Churn is No). This means they are new customers who just signed up and have not received their first bill. Since they're new their true cumulative spending is actually zero dollars. Therefore, imputing those 11 missing values with 0 is the best choice because it matches the business logic without losing any data.
 >
@@ -215,7 +215,7 @@ df$TotalCharges <- NULL
 length(names(df)) # TotalCharges was removed correclty
 ```
 
-> **Audit Notes:** *[Explain how structural collinearity affects GLM estimation (e.g., aliased/NA coefficients or inflated VIFs) and state your resolution strategy.]*
+> **Audit Notes:**
 >
 > TotalCharges is strongly correlated with both tenure (0.826) and MonthlyCharges (0.651), confirming that it is a redundant combination of the two and should be removed to avoid multicollinearity.
 >
@@ -263,7 +263,7 @@ For clients that don't churn:
 
 For clients thta do churn:
 * they pay around $74.13 which is way more than the avg of $64.5.
-* And they have been only for 17.6 months, they are newer clients vs the 31.2 months avg.
+* And they have been only for 17.6 months, they are newer clients vs the 32.1 months avg.
 
 conclusion: Customers who churn (Yes) are relatively new customers paying expensive monthly bills, whereas those who stay (No) are long-term customers with lower monthly fees.
 ```{r}
@@ -323,7 +323,7 @@ ggplot(train_df, aes(x = InternetService, fill = Churn)) +
 ```
 
 
-> **EDA Insights:** *[Highlight the top contractual and usage patterns associated with higher and lower churn rates.]*
+> **EDA Insights:**
 Customers who churn are characterized by month-to-month contracts, fiber optic internet, electronic check payments, and a lack of services (like online security or tech support), while retained customers mostly hold long-term contracts (one or two years), use automatic payments, and subscribe to security and support add-ons.
 
 
@@ -362,7 +362,7 @@ null_deviance
 null_aic
 ```
 
-> **Benchmark Summary:** *[Report the baseline probability, baseline odds, log-odds intercept, Null Deviance, and Null AIC.]*
+> **Benchmark Summary:**
 The intercept-only null model estimates an intercept of -1.01819, which matches the baseline log-odds of churning in the training set. Applying the logistic function via plogis(-1.01819) gives 0.2654, confirming that the model recovers the 26.54% training churn rate as expected.
 
 Baseline probability: 0.2654 (26.54%).
@@ -409,8 +409,8 @@ formula(m_main_clean)
 ```
 
 
-> **VIF Assessment:** *[Discuss any aliased coefficients or elevated GVIF values and justify the predictors retained.]*
-In the initial full model severe multicollinearity appeared in the GVIF check. MonthlyCharges (26.80), PhneService (6.15), StreamingMovies (5.02), StreamingTV (4.99), and InternetService (4.50) were afected.
+> **VIF Assessment:**
+In the initial full model severe multicollinearity appeared in the GVIF check. The adjusted values `GVIF^(1/(2*Df))` were MonthlyCharges 26.80 (raw GVIF 718.4), PhoneService 6.15, StreamingMovies 5.02, StreamingTV 4.99 and InternetService 4.50.
 Because the monthly bill (MonthlyCharges) is already the combined price of phone, internet, and streaming add ons, putting them all in the model together confuses and the model cannot tell whether customers leave because of the high bill or because of the specific services.
 
 Removing MonthlyCharges resolved the severe multicollinearity. All adjusted GVIF values are below 1.5 so predictors are no longer inflated. 
@@ -436,7 +436,7 @@ anova(m_main_clean, m_poly_tenure, test = "Chisq")
 ```
 
 
-> **Non-Linearity Verdict:** *[State the LRT deviance reduction, degrees of freedom, and p-values, and explain whether quadratic effects are warranted.]*
+> **Non-Linearity Verdict:**
 For tenure, the Likelihood Ratio Test shows a deviance reduction of 47.203 with 1 degree of freedom and a p-value of 6.4e-12. Since this p-value is much smaller than 0.05, the curved quadratic effect is needed and we keep poly(tenure, 2) in the model. 
 This means customer churn drops very fast during the first few months and then levels off for longer term customers, rather than dropping at a constant straight line.
 
@@ -482,13 +482,13 @@ Anova(m_bic, test = "LR")
 anova(m_bic, m_aic, test = "Chisq")
 ```
 
-> **Selection Comparison:** *[Explain which terms differ between the AIC and BIC models and justify your preferred additive baseline.]*
+> **Selection Comparison:**
 - Both models dropped gender, Partner, and DeviceProtection.
 - The AIC model kept 14 variables
 - BIC model removed 4 additional variables: SeniorCitizen, Dependents, OnlineBackup, and PaymentMethod
 - The 10 core predictors : tenure (poly too), PhoneService, MultipleLines, InternetService, OnlineSecurity, TechSupport, StreamingTV, StreamingMovies, Contract, and PaperlessBilling.
 The Type II Anova table for the AIC model shows that PaymentMethod (p = 0.0002045)is statistically significant and genuinely helps explain why customers leave.
-Additionally, the nested deviance test shows that keeping those 4 variables in the AIC model lowers deviance by 30.918 points and gives a better AIC score (4393.8 vs. 4362.9). 
+Additionally, the nested deviance test shows that keeping those 4 variables in the AIC model lowers deviance by 30.918 points (4393.8 vs. 4362.9) and gives a better AIC score (4402.9 vs. 4421.8).
 Therefore, we choose the AIC model because those extra variables add real predictive value.
 
 ## 3.4 Business-Motivated Interactions
@@ -498,7 +498,10 @@ Formulate and test at least **two** business-motivated interaction terms (for ex
 ```{r interactions}
 # Your code here
 # interaction 1: Contract * tenure
-m_int1 <- update(m_aic, . ~ . + Contract:tenure)
+# poly(tenure, 2) is written as tenure + I(tenure^2): same curve and same deviance,
+# but with an explicit tenure main effect R builds only 2 Contract:tenure columns,
+# so no coefficient is aliased (NA)
+m_int1 <- update(m_aic, . ~ . - poly(tenure, 2) + tenure + I(tenure^2) + Contract:tenure)
 anova(m_aic, m_int1, test = "Chisq")
 
 ```
@@ -506,7 +509,7 @@ anova(m_aic, m_int1, test = "Chisq")
 ```{r}
 
 # interaction 2: tenure * InternetService
-m_int2 <- update(m_aic, . ~ . + tenure:InternetService)
+m_int2 <- update(m_aic, . ~ . - poly(tenure, 2) + tenure + I(tenure^2) + tenure:InternetService)
 anova(m_aic, m_int2, test = "Chisq")
 
 
@@ -526,8 +529,8 @@ Anova(m_final, test = "LR")
 ```
 
 
-> **Final Model Specification:** *[State the exact formula of `m_final` and justify why each interaction was kept or dropped.]*
-The finalized model formula is Churn ~ SeniorCitizen + Dependents + tenure + PhoneService + MultipleLines + InternetService + OnlineSecurity + OnlineBackup + TechSupport + StreamingTV + StreamingMovies + Contract + PaperlessBilling + PaymentMethod +poly(tenure, 2) + tenure:Contract
+> **Final Model Specification:**
+The finalized model formula is Churn ~ SeniorCitizen + Dependents + PhoneService + MultipleLines + InternetService + OnlineSecurity + OnlineBackup + TechSupport + StreamingTV + StreamingMovies + Contract + PaperlessBilling + PaymentMethod + tenure + I(tenure^2) + Contract:tenure (the quadratic tenure curve is written as tenure + I(tenure^2), which is the same curve as poly(tenure, 2) but avoids an aliased Contract:tenure coefficient).
 We kept the tenure:Contract interaction because it dropped deviance and improved AIC(it decreased), proving that customer loyalty depends on the contract type. 
 We dropped the tenure:InternetService interaction because its p-value was above the 0.05 threshold and it worsen the AIC, it added unnecessary complexity without improving predictions.
 
@@ -539,35 +542,109 @@ We dropped the tenure:InternetService interaction because its p-value was above 
 
 Evaluate structural adequacy on `train_df` using `car::residualPlots()` (Pearson residuals and curvature tests) and `car::mmps()` (Marginal Model Plots).
 
-```{r residual-diagnostics}
-# Your code here
+```{r residual-diagnostics, fig.height = 3.8}
+# Pearson residuals vs tenure and vs the linear predictor.
+# The table gives the curvature test: it adds the square of each term and tests it.
+residualPlots(m_final, terms = ~ tenure, fitted = TRUE, type = "pearson",
+              layout = c(1, 2), ask = FALSE)
+
+# The automatic test adds tenure^2, which is already in m_final (so it is always 0).
+# A real check of the remaining curvature: does a cubic term still help?
+m_cubic <- update(m_final, . ~ . + I(tenure^3))
+anova(m_final, m_cubic, test = "Chisq")
+AIC(m_final, m_cubic)
 ```
 
-> **Diagnostic Interpretation:** *[Evaluate whether the LOESS smoothers stay flat along zero and whether the red model curve tracks the blue data curve across predictors and the linear predictor.]*
+```{r marginal-model-plots, fig.height = 3.8}
+# Marginal Model Plots: blue = smoother of the observed 0/1 churn,
+# red = smoother of the probabilities predicted by m_final
+mmps(m_final, terms = ~ tenure, fitted = TRUE, layout = c(1, 2))
+```
+
+> **Diagnostic Interpretation:**
+
+Against tenure, the LOESS smoother of the Pearson residuals stays flat on zero over the whole range (0 to 72 months), so the quadratic tenure curve removes the main non-linearity. Against the linear predictor, the smoother is flat for most customers and only bends upwards at the far right, where there are few customers. With a 0/1 outcome the residuals form two bands (one for churners, one for non-churners), so this smoother is not very reliable. The large positive residuals (up to about 13) are churners that the model gave a very low probability. Section 4.2 looks at them.
+
+The automatic curvature test of `residualPlots()` gives 0 (p = 1) because it adds tenure², which is already in `m_final`. As a real check we added a cubic term. It still lowers the deviance by 56.4 (1 df, p < 0.001) and lowers the AIC from 4401.4 to 4347.0. So the tenure curve has some extra shape that the quadratic does not catch.
+
+The Marginal Model Plots tell a reassuring story. For tenure and for the linear predictor, the red model curve lies on top of the blue data curve. On average, the predicted churn probabilities follow the observed churn rates closely. We keep the quadratic specification of Section 3, and we note the cubic term as a possible refinement.
 
 ## 4.2 Influential Observations
 
 Identify potential outliers and high-leverage observations ("dictator points") using `car::influenceIndexPlot()` for `Cook`, `Student`, and `hat`. Inspect the top 5 flagged customers in `train_df` and assess whether they represent data errors or valid extreme customer profiles.
 
-> **Package Tip:** In current versions of `car`, pass `id = list(n = 5, labels = row.names(train_df))` rather than the deprecated `id.n` and `label` arguments to avoid graphical-parameter warnings.
-
-```{r influence-diagnostics}
-# Your code here
-
-# 
+```{r influence-diagnostics, fig.height = 6}
+# Cook's distance, studentized residuals and leverage (hat) for every training customer
+influenceIndexPlot(m_final, vars = c("Cook", "Student", "hat"),
+                   id = list(n = 5, labels = row.names(train_df)))
 ```
 
-> **Influence Assessment:** *[Describe the profiles of the most influential customers and state whether refitting without them materially changes your conclusions.]*
+```{r influence-table}
+n_train <- nrow(train_df)
+p_coef  <- length(coef(m_final))
+
+cook <- cooks.distance(m_final)
+hat  <- hatvalues(m_final)
+stud <- rstudent(m_final)
+
+# How many customers pass the usual warning thresholds
+c(n = n_train, p = p_coef,
+  hat_above_3p_n   = sum(hat > 3 * p_coef / n_train),
+  cook_above_4_n   = sum(cook > 4 / n_train),
+  abs_stud_above_3 = sum(abs(stud) > 3),
+  max_cook         = round(max(cook), 4))
+
+# Profiles of the 5 customers with the largest Cook's distance
+top5 <- names(sort(cook, decreasing = TRUE))[1:5]
+data.frame(train_df[top5, c("tenure", "Contract", "InternetService",
+                            "PaymentMethod", "MonthlyCharges", "Churn")],
+           p_hat = round(fitted(m_final)[top5], 3),
+           cook  = round(cook[top5], 4),
+           hat   = round(hat[top5], 4),
+           stud  = round(stud[top5], 2))
+```
+
+```{r influence-refit}
+# Refit m_final without the 5 most influential customers and compare coefficients
+m_noinf <- update(m_final, data = train_df[!(row.names(train_df) %in% top5), ])
+
+coef_change <- data.frame(full     = coef(m_final),
+                          without5 = coef(m_noinf),
+                          change   = coef(m_noinf) - coef(m_final))
+# Show only the coefficients that move by more than 0.03 on the log-odds scale
+round(coef_change[abs(coef_change$change) > 0.03, ], 3)
+```
+
+> **Influence Assessment:**
+
+No customer is a "dictator point". The largest Cook's distance is 0.008, far below the usual alarm level of 0.5–1. With 5,283 training customers, 279 of them (5.3%) pass the very strict 4/n line, 78 have a studentized residual above 3 in absolute value, and 38 have a leverage above 3p/n. The highest leverages (for example customers 489, 6671 and 937) are new customers (tenure 0) on a two-year contract. This combination is rare, but it is real.
+
+The 5 customers with the largest Cook's distance all have the same profile. They churned, but the model gave them a very low churn probability (0.008 to 0.072). Four of them have a two-year contract, and their tenure is between 25 and 46 months. Their tenure and charges are plausible, so they are not data errors. They are valid "unexpected churners", so we keep them in the data.
+
+Without them, almost every coefficient moves by less than 0.05 on the log-odds scale. The only large change is `ContractTwo year`, which goes from -2.51 to -3.45. Because of the Contract:tenure interaction, this coefficient is the two-year effect at tenure = 0, where there are very few two-year customers (58 in the first year). So it is unstable, but its sign and significance do not change. The conclusions of the model stay the same.
 
 ## 4.3 Pseudo $R^2$ & Hosmer-Lemeshow Calibration
 
 Compute **McFadden's** and **Nagelkerke's Pseudo** $R^2$ (`DescTools::PseudoR2()`) and run the **Hosmer-Lemeshow Goodness-of-Fit test** (`ResourceSelection::hoslem.test()` with $g = 10$ deciles) on `train_df`.
 
 ```{r calibration-gof}
-# Your code here
+# Pseudo R2: share of the null deviance explained by the model
+PseudoR2(m_final, which = c("McFadden", "Nagelkerke"))
+
+# Hosmer-Lemeshow: observed vs expected churners in 10 groups of predicted risk
+y_train <- as.numeric(train_df$Churn == "Yes")
+hl_train <- hoslem.test(y_train, fitted(m_final), g = 10)
+hl_train
+
+# Observed (y1) vs expected (yhat1) churners in each risk decile
+round(cbind(hl_train$observed, hl_train$expected), 1)
 ```
 
-> **Calibration Verdict:** \*[Interpret the deviance reduction (McFadden\* $R^2$) and the Hosmer-Lemeshow p-value. Is `m_final` well-calibrated?]
+> **Calibration Verdict:**
+
+McFadden's pseudo R² is 0.287: the model removes 28.7% of the null deviance (from 6113.6 to 4357.4). Values between 0.20 and 0.40 are considered a strong fit for logistic regression. Nagelkerke's pseudo R², which is rescaled to reach 1 for a perfect model, is 0.412.
+
+The Hosmer-Lemeshow test gives X² = 12.01 with 8 df and p = 0.151 > 0.05, so we do not reject that observed and expected churners agree. The decile table confirms this. In every risk group the expected number of churners is close to the observed number (for example 411 observed vs 399.5 expected in the top decile, and 7 vs 4.7 in the bottom one). The largest gap is in the 8th decile (210 observed vs 232.7 expected). `m_final` is well calibrated on the training set.
 
 ------------------------------------------------------------------------
 
@@ -577,11 +654,35 @@ Compute **McFadden's** and **Nagelkerke's Pseudo** $R^2$ (`DescTools::PseudoR2()
 
 Generate predicted churn probabilities on `test_df` (`predict(..., type = "response")`), plot the out-of-sample ROC curve (`pROC::roc()`), and report the **AUC** with its 95% confidence interval (`pROC::ci.auc()`).
 
-```{r roc-validation}
-# Your code here
+```{r roc-validation, fig.height = 4.5, fig.width = 5}
+# Predicted churn probabilities (type = "response", not log-odds)
+prob_train <- predict(m_final, type = "response")
+prob_test  <- predict(m_final, newdata = test_df, type = "response")
+
+roc_train <- roc(train_df$Churn, prob_train, levels = c("No", "Yes"), quiet = TRUE)
+roc_test  <- roc(test_df$Churn,  prob_test,  levels = c("No", "Yes"), quiet = TRUE)
+
+plot(roc_test, col = "blue", lwd = 2, legacy.axes = TRUE, print.auc = TRUE,
+     main = "Out-of-sample ROC curve (test set)")
+plot(roc_train, col = "grey50", lty = 2, add = TRUE)
+legend("bottomright", legend = c("Test", "Train"),
+       col = c("blue", "grey50"), lty = c(1, 2), lwd = c(2, 1), bty = "n")
+
+# AUC with 95% confidence interval (DeLong), train vs test
+rbind(train = as.numeric(ci.auc(roc_train)),
+      test  = as.numeric(ci.auc(roc_test))) |>
+  `colnames<-`(c("lower95", "AUC", "upper95")) |>
+  round(4)
+
+# Out-of-sample calibration: Hosmer-Lemeshow on the test set
+hoslem.test(as.numeric(test_df$Churn == "Yes"), prob_test, g = 10)
 ```
 
-> **Discrimination Verdict:** *[Interpret the out-of-sample AUC and assess whether there is any evidence of overfitting relative to training performance.]*
+> **Discrimination Verdict:**
+
+On the 1,760 test customers the AUC is 0.856 (95% CI 0.838–0.875). If we pick one random churner and one random non-churner, the model gives the churner the higher risk 85.6% of the time. This is above the 0.8 line for strong discrimination.
+
+There is no sign of overfitting. The training AUC is 0.848 (0.837–0.859), almost the same as the test AUC, the two confidence intervals overlap, and the two ROC curves lie on top of each other. Calibration also holds out of sample: the Hosmer-Lemeshow test on the test set gives p = 0.238.
 
 ## 5.2 Threshold Optimization & Confusion Matrix
 
@@ -591,10 +692,37 @@ Generate predicted churn probabilities on `test_df` (`predict(..., type = "respo
 3.  Compare **Accuracy**, **Sensitivity (Recall)**, **Specificity**, and **Precision** across both cutoffs on `test_df`.
 
 ```{r threshold-optimization}
-# Your code here
+# 1. Default cutoff 0.50 on the test set
+pred_050 <- factor(ifelse(prob_test >= 0.5, "Yes", "No"), levels = c("No", "Yes"))
+cm_050 <- confusionMatrix(pred_050, test_df$Churn, positive = "Yes")
+cm_050$table
+
+# 2. Youden cutoff, chosen on the TRAINING probabilities only (no leakage)
+youden <- coords(roc_train, "best", best.method = "youden",
+                 ret = c("threshold", "sensitivity", "specificity"))
+cut_youden <- youden$threshold
+youden
+
+# Apply this fixed cutoff to the test set
+pred_you <- factor(ifelse(prob_test >= cut_youden, "Yes", "No"), levels = c("No", "Yes"))
+cm_you <- confusionMatrix(pred_you, test_df$Churn, positive = "Yes")
+cm_you$table
+
+# 3. Side-by-side comparison on the test set
+metrics <- c("Sensitivity", "Specificity", "Precision", "F1")
+round(rbind(
+  "cutoff 0.50"   = c(cutoff = 0.5, Accuracy = cm_050$overall[["Accuracy"]], cm_050$byClass[metrics]),
+  "cutoff Youden" = c(cutoff = cut_youden, Accuracy = cm_you$overall[["Accuracy"]], cm_you$byClass[metrics])
+), 4)
 ```
 
-> **Threshold Recommendation:** *[Compare both thresholds quantitatively and justify which cutoff the retention team should deploy.]*
+> **Threshold Recommendation:**
+
+At the default cutoff of 0.50 the test accuracy is 81.3%. That is above the naive "nobody churns" rule, which would be right for 73.5% of the test customers (1,293 of 1,760). However, the model finds only 51.6% of the real churners (241 of 467): 226 churners are missed. Specificity is 92.0% and precision is 69.9%.
+
+Youden's J, computed on the training probabilities, gives a cutoff of 0.258, close to the 26.5% base churn rate. Applied unchanged to the test set, it raises sensitivity to 82.2% (384 churners found, 143 more than at 0.50). Specificity falls to 74.1%, precision to 53.4% and accuracy to 76.3%, because there are 231 more false alarms (335 instead of 104).
+
+We recommend the Youden cutoff of 0.258 for the retention team. A missed churner means a lost customer and all its future revenue. A false alarm only costs a retention contact or a small discount offered to a customer who would have stayed. With this asymmetric cost, finding 82% of churners instead of 52% is worth roughly one wasted contact for every two correct ones (precision 53%). The F1 score, which balances precision and recall, also improves from 0.594 to 0.648.
 
 ## 5.3 Substantive Interpretation & Retention Recommendations
 
@@ -605,8 +733,79 @@ Translate the final model into actionable business insights:
 - Conclude with **3 to 5 prioritized contractual and usage risk drivers** and concrete customer retention actions.
 
 ```{r business-interpretation}
-# Your code here
+# Odds Ratios with 95% Wald confidence intervals (intercept removed)
+or_table <- exp(cbind(OR = coef(m_final), confint.default(m_final)))[-1, ]
+round(or_table, 3)
 ```
 
-> **Executive Summary & Retention Strategy:** *[Summarize the top 3–5 churn risk drivers (quantified via Odds Ratios and predicted probabilities) and propose concrete, targeted retention interventions.]*
-Customers who churn ($Yes) are relatively new customers paying expensive monthly bills, whereas those who stay ($No) are long-term customers with lower monthly fees.???
+```{r contract-by-tenure}
+# Because of the Contract:tenure interaction, the Contract odds ratio depends on tenure.
+# Odds ratio vs Month-to-month at a few tenure values (in months)
+b <- coef(m_final)
+t_grid <- c(1, 12, 24, 48)
+round(rbind(
+  "One year vs Month-to-month" = exp(b["ContractOne year"] + b["ContractOne year:tenure"] * t_grid),
+  "Two year vs Month-to-month" = exp(b["ContractTwo year"] + b["ContractTwo year:tenure"] * t_grid)
+), 3) |> `colnames<-`(paste0("tenure=", t_grid))
+
+# How many training customers have each contract in their first year
+table(train_df$Contract, train_df$tenure <= 12)
+```
+
+```{r effect-plots, fig.height = 4}
+# Predicted churn probability along tenure, one curve per contract type
+plot(predictorEffect("tenure", m_final), lines = list(multiline = TRUE),
+     axes = list(y = list(type = "response", lab = "P(Churn = Yes)")),
+     main = "Churn probability by tenure and contract")
+```
+
+```{r effect-plots-factors, fig.height = 6}
+# Predicted churn probability for the main service and billing factors
+eff <- allEffects(m_final)
+plot(eff[c("InternetService", "PaymentMethod", "PaperlessBilling",
+           "OnlineSecurity", "TechSupport", "StreamingMovies")],
+     type = "response", rows = 2, cols = 3, main = "",
+     axes = list(x = list(rotate = 25, cex = 0.7),
+                 y = list(lab = "P(Churn = Yes)")))
+```
+
+```{r risk-profiles}
+# Two example customers: a typical high-risk profile and a typical low-risk profile
+profiles <- data.frame(
+  SeniorCitizen = "No", Dependents = "No", PhoneService = "Yes", MultipleLines = "No",
+  InternetService  = c("Fiber optic", "DSL"),
+  OnlineSecurity   = c("No", "Yes"), OnlineBackup = "No",
+  TechSupport      = c("No", "Yes"),
+  StreamingTV      = "No", StreamingMovies = "No",
+  Contract         = c("Month-to-month", "Two year"),
+  PaperlessBilling = c("Yes", "No"),
+  PaymentMethod    = c("Electronic check", "Bank transfer (automatic)"),
+  tenure           = c(3, 36),
+  row.names = c("high_risk", "low_risk"))
+round(predict(m_final, newdata = profiles, type = "response"), 3)
+```
+
+> **Executive Summary & Retention Strategy:**
+
+**Reading the tables.** Odds ratios (OR) below 1 reduce the odds of churning and ORs above 1 increase them, compared with the reference level and with all other predictors held fixed. Because of the Contract:tenure interaction, the Contract ORs in the first table are the effect at tenure = 0. The second table gives them at realistic tenures. In the factor effect plots the other predictors are held at their average values, so the probability levels are lower than the 26.5% base rate. The differences between levels are what matter.
+
+**Top churn risk drivers, in order of importance:**
+
+1. **Contract type.** This is the strongest protection. At 12 months of tenure, a one-year contract multiplies the odds of churning by 0.36 and a two-year contract by 0.10, compared with month-to-month. The protection weakens slowly with tenure (OR 0.59 and 0.17 at 48 months).
+2. **Early tenure.** Churn risk is highest at the start and falls fast during the first two years. For a month-to-month customer the predicted probability goes from about 0.57 at tenure 0 to about 0.30 at 24 months, and then levels off around 0.12.
+3. **Fiber optic internet.** Compared with customers without internet, the odds of churning are 4.69 times higher for fiber optic (95% CI 3.46–6.36) and 1.96 times higher for DSL. Fiber customers are the riskiest service group.
+4. **No protection add-ons, but streaming add-ons.** Online security (OR 0.74) and tech support (OR 0.75) lower the odds of churning, while streaming TV (OR 1.30) and streaming movies (OR 1.39) raise them.
+5. **Billing friction.** Paperless billing (OR 1.40) and paying by electronic check (OR 1.28 vs automatic bank transfer) both increase churn.
+
+Together these drivers create very different customers. A new (3 months) month-to-month fiber customer, paying by electronic check with paperless billing and no security or support, has a predicted churn probability of 0.70. A 36-month DSL customer on a two-year contract with security, support and automatic bank transfer has 0.008.
+
+**Retention actions:**
+
+- **Move customers to longer contracts.** Offer month-to-month customers a discount or a device upgrade to switch to a one-year or two-year contract, starting in the first months.
+- **Onboard new customers.** Run an onboarding programme for the first 6–12 months (welcome call, service check, first-bill review), since that is when churn is highest.
+- **Review the fiber offer.** Look at price and service quality for fiber optic customers, who churn much more than DSL customers with otherwise similar profiles.
+- **Bundle protection services.** Include online security and tech support as a free trial, especially for fiber and streaming customers.
+- **Push automatic payment.** Give a small incentive to move from electronic check to automatic bank transfer or credit card.
+- **Score customers every month.** Run the model each month and contact the customers above the 0.258 risk cutoff (Section 5.2).
+
+These effects are associations in observational data, not proven causes. A retention action should be tested (for example with a pilot group) before full roll-out.
